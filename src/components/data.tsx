@@ -17,6 +17,7 @@ export const labels: Record<string, string> = {
   installed: "Terpasang",
   pending_inspection: "Menunggu Pemeriksaan",
   blocked: "Diblokir",
+  voided: "Input dibatalkan",
   active: "Aktif",
   completed: "Selesai",
   closed_with_exception: "Ditutup dengan Pengecualian",

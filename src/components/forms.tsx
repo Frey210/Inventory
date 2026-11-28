@@ -19,6 +19,7 @@ import {
   KeyRound,
   UserPlus,
   RefreshCw,
+  Archive,
   X,
   Wrench,
 } from "lucide-react";
@@ -251,6 +252,9 @@ export function ActionForm({
         cancel: X,
         "cancel-stocktake": X,
         maintenance: Wrench,
+        "admin-adjust-stock": Check,
+        "admin-void-unit": X,
+        "admin-archive-item": Archive,
       } as Record<string, typeof Save>
     )[action] || Save;
   return (
@@ -813,6 +817,8 @@ export function ActionForm({
               "cancel",
               "cancel-stocktake",
               "close-exception",
+              "admin-archive-item",
+              "admin-void-unit",
             ].includes(action)
               ? "danger-button"
               : undefined

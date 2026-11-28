@@ -1,5 +1,9 @@
 # Status implementasi MTC Inventory
 
+## Koreksi input Admin - 28 November 2026
+
+Pekerjaan aktif atas permintaan pemilik: shortcut Koreksi Admin pada detail SKU, edit kategori/detail, jumlah akhir per rak dengan ledger, pembatalan unit salah input dan arsip barang salah tanpa menghapus histori. Hanya ADMIN, dengan alasan/konfirmasi SKU/version/idempotensi/lock/freeze dan penolakan transaksi aktif. Spesifikasi `docs/design/ADMIN_CORRECTIONS_SPEC.md`; migrasi memperluas check constraint availability dengan voided. Tes domain koreksi lulus lokal setelah migration di PostgreSQL latihan. Belum mengklaim deploy sampai CI/backup/restore/migration/reconcile/smoke selesai. Build mendeteksi advisory Next.js 16.4.2; patch 16.4.6 dipersiapkan sebelum rilis.
+
 ## Cutover operasional selesai - 16 November 2026
 
 Atas instruksi pemilik, runtime aktif `8595beede32d710d87f5fa0c68e548f4ee7ca1e6`, image web/worker `8595beede32d`, keduanya healthy. `APP_MODE=live` pada app dan worker; HTTPS https://inventory.farlabs.my.id/api/health mengembalikan status ok/mode live. MFA opsional untuk seluruh role sesuai koreksi pemilik; gate enrollment wajib dilepas pada routing, Server Actions dan readyUser. Plugin MFA serta challenge akun yang mengaktifkannya tetap berlaku, password awal wajib diganti, akun nonaktif ditolak, policy peran tetap. Runbook `docs/OPERASIONAL.md`; keputusan terbaru diselaraskan ke rencana dan INV-04.

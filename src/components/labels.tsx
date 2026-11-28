@@ -29,6 +29,7 @@ export async function Labels({
   const search = query.q?.trim().slice(0, 200) || "";
   const pageSize = 25;
   const itemWhere = {
+    active: true,
     ...(printing ? { id: { in: ids } } : {}),
     ...(search
       ? {
@@ -40,6 +41,8 @@ export async function Labels({
       : {}),
   };
   const assetWhere = {
+    availability: { not: "voided" },
+    item: { active: true },
     ...(printing ? { id: { in: ids } } : {}),
     ...(search
       ? {

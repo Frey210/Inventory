@@ -606,6 +606,7 @@ export async function execute(
           photoId: z.string().optional(),
           active: z.boolean().default(true),
           version: z.number().int().optional(),
+          reason: z.string().trim().max(500).optional(),
         })
         .parse(input);
       const type = await activeMaster(tx, p.typeId, "type");
@@ -627,16 +628,41 @@ export async function execute(
       const before = p.id
         ? await tx.item.findUniqueOrThrow({ where: { id: p.id } })
         : null;
+      if (before && before.version !== p.version)
+        throw new Error("Barang berubah. Muat ulang sebelum menyimpan.");
       if (
         before &&
-        (before.version !== p.version ||
-          before.tracking !== tracking ||
-          before.unitId !== p.unitId)
+        (before.tracking !== tracking || before.unitId !== p.unitId)
+      ) {
+        if (
+          actor.role !== "ADMIN" ||
+          (await tx.line.count({ where: { itemId: before.id } })) ||
+          (await tx.ledger.count({ where: { itemId: before.id } })) ||
+          (await tx.balance.count({ where: { itemId: before.id } })) ||
+          (await tx.asset.count({ where: { itemId: before.id } }))
+        )
+          throw new Error(
+            "Satuan/jenis pencatatan hanya dapat dikoreksi Admin sebelum barang dipakai dalam transaksi.",
+          );
+      }
+      if (before && actor.role === "ADMIN") ensureReason(p.reason || "");
+      if (
+        before &&
+        !p.active &&
+        ((await tx.balance.count({
+          where: {
+            itemId: before.id,
+            OR: [{ onHand: { gt: 0 } }, { reserved: { gt: 0 } }],
+          },
+        })) ||
+          (await tx.asset.count({
+            where: { itemId: before.id, availability: { not: "voided" } },
+          })))
       )
         throw new Error(
-          "Versi/satuan/tracking barang tidak boleh diubah diam-diam.",
+          "Gunakan Koreksi Admin untuk menghapus barang yang masih memiliki stok/unit.",
         );
-      const { id: itemId, version: _version, ...data } = p;
+      const { id: itemId, version: _version, reason, ...data } = p;
       void _version;
       const row = itemId
         ? await tx.item.update({
@@ -657,8 +683,226 @@ export async function execute(
               tracking,
             },
           });
-      await audit(tx, actor, "ITEM_SAVED", row.id, { before, after: row });
+      await audit(tx, actor, "ITEM_SAVED", row.id, {
+        before,
+        after: row,
+        reason,
+      });
       return { id: row.id };
+    }
+    if (
+      ["admin-adjust-stock", "admin-void-unit", "admin-archive-item"].includes(
+        action,
+      )
+    ) {
+      permit(actor, "users");
+      const p = z
+        .object({
+          id,
+          version: z.number().int(),
+          reason: text,
+          locationId: id.optional(),
+          target: z
+            .string()
+            .regex(/^\d{1,12}(\.\d{1,4})?$/)
+            .optional(),
+          expected: z
+            .string()
+            .regex(/^\d{1,12}(\.\d{1,4})?$/)
+            .optional(),
+          assetId: id.optional(),
+          confirmation: z.string().optional(),
+        })
+        .parse(input);
+      ensureReason(p.reason);
+      const item = await tx.item.findUniqueOrThrow({
+        where: { id: p.id },
+        include: { balances: true, assets: true },
+      });
+      if (!item.active || item.version !== p.version)
+        throw new Error(
+          "Barang berubah atau telah diarsipkan. Muat ulang halaman.",
+        );
+      if (
+        await tx.line.count({
+          where: {
+            itemId: item.id,
+            document: {
+              status: { in: ["draft", "submitted", "approved", "review"] },
+            },
+          },
+        })
+      )
+        throw new Error(
+          "Selesaikan/batalkan draft, permintaan atau hitung stok terkait sebelum koreksi.",
+        );
+      const reference = await tx.record.create({
+        data: {
+          kind: "admin_correction",
+          actorId: actor.id,
+          referenceId: item.id,
+          status: "closed",
+          payload: json({ action, reason: p.reason, sku: item.sku }),
+        },
+      });
+      if (action === "admin-adjust-stock") {
+        if (
+          item.tracking !== "quantity" ||
+          !p.locationId ||
+          p.target === undefined ||
+          p.expected === undefined
+        )
+          throw new Error(
+            "Pilih lokasi dan jumlah akhir untuk barang per jumlah.",
+          );
+        const balance = item.balances.find(
+          (b) => b.locationId === p.locationId,
+        );
+        const before = balance?.onHand || new Prisma.Decimal(0);
+        if (!before.eq(p.expected))
+          throw new Error(
+            "Saldo berubah sejak halaman dibuka. Muat ulang sebelum koreksi.",
+          );
+        if (balance?.reserved.gt(0))
+          throw new Error(
+            "Stok masih direservasi. Selesaikan reservasi dahulu.",
+          );
+        // Zero is a valid final count, but validateQuantity intentionally accepts only positive movements.
+        await validateQuantity(
+          tx,
+          item.id,
+          p.target === "0" || new Prisma.Decimal(p.target).eq(0)
+            ? "1"
+            : p.target,
+        );
+        const target = new Prisma.Decimal(p.target);
+        const delta = target.sub(before);
+        if (delta.eq(0))
+          throw new Error("Jumlah akhir sama dengan saldo saat ini.");
+        await movement(
+          tx,
+          actor,
+          item.id,
+          p.locationId,
+          delta,
+          reference.id,
+          "ADJUSTMENT",
+        );
+        await audit(tx, actor, "ADMIN_STOCK_ADJUSTED", item.id, {
+          itemId: item.id,
+          locationId: p.locationId,
+          before: { quantity: before.toString() },
+          after: { quantity: target.toString() },
+          reason: p.reason,
+          referenceId: reference.id,
+        });
+      } else if (action === "admin-void-unit") {
+        const asset = item.assets.find((a) => a.id === p.assetId);
+        if (
+          item.tracking !== "serialized" ||
+          !asset ||
+          !["available", "blocked"].includes(asset.availability) ||
+          asset.loanId ||
+          asset.requestId ||
+          asset.custodianId
+        )
+          throw new Error(
+            "Unit tidak dapat dibatalkan saat dipinjam, direservasi, terpasang atau belum diperiksa.",
+          );
+        if (await tx.loanLine.count({ where: { assetId: asset.id } }))
+          throw new Error(
+            "Unit memiliki riwayat pinjaman; gunakan prosedur aset, bukan pembatalan input.",
+          );
+        await unfrozen(tx, asset.locationId);
+        await tx.asset.update({
+          where: { id: asset.id },
+          data: { availability: "voided" },
+        });
+        await audit(tx, actor, "ADMIN_UNIT_VOIDED", item.id, {
+          itemId: item.id,
+          assetId: asset.id,
+          tag: asset.tag,
+          locationId: asset.locationId,
+          reason: p.reason,
+        });
+      } else {
+        if (p.confirmation !== item.sku)
+          throw new Error(
+            "Ketik kode SKU persis untuk mengonfirmasi penghapusan.",
+          );
+        if (
+          (await tx.line.count({
+            where: { itemId: item.id, fulfilled: { gt: 0 } },
+          })) ||
+          (await tx.loanLine.count({
+            where: { assetId: { in: item.assets.map((a) => a.id) } },
+          }))
+        )
+          throw new Error(
+            "Barang sudah pernah diserahkan/dipinjam. Gunakan koreksi stok atau prosedur aset, bukan hapus input awal.",
+          );
+        if (
+          item.balances.some((b) => b.reserved.gt(0)) ||
+          item.assets.some(
+            (a) =>
+              a.availability !== "voided" &&
+              (!["available", "blocked"].includes(a.availability) ||
+                a.loanId ||
+                a.requestId ||
+                a.custodianId),
+          )
+        )
+          throw new Error(
+            "Selesaikan reservasi, peminjaman, instalasi atau pemeriksaan unit sebelum menghapus barang.",
+          );
+        for (const locationId of new Set([
+          item.locationId,
+          ...item.balances.map((b) => b.locationId),
+          ...item.assets
+            .filter((a) => a.availability !== "voided")
+            .map((a) => a.locationId),
+        ]))
+          await unfrozen(tx, locationId);
+        for (const b of item.balances)
+          if (!b.onHand.eq(0))
+            await movement(
+              tx,
+              actor,
+              item.id,
+              b.locationId,
+              b.onHand.neg(),
+              reference.id,
+              "ADJUSTMENT",
+            );
+        await tx.asset.updateMany({
+          where: { itemId: item.id, availability: { not: "voided" } },
+          data: { availability: "voided" },
+        });
+        await tx.item.update({
+          where: { id: item.id },
+          data: { active: false },
+        });
+        await audit(tx, actor, "ADMIN_ITEM_ARCHIVED", item.id, {
+          itemId: item.id,
+          sku: item.sku,
+          name: item.name,
+          reason: p.reason,
+          before: { active: true },
+          after: { active: false },
+          balances: item.balances.map((b) => ({
+            locationId: b.locationId,
+            onHand: b.onHand.toString(),
+          })),
+          voidedTags: item.assets
+            .filter((a) => a.availability !== "voided")
+            .map((a) => a.tag),
+        });
+      }
+      await tx.item.update({
+        where: { id: item.id },
+        data: { version: { increment: 1 } },
+      });
+      return { id: item.id };
     }
     if (
       action === "receipt" ||
@@ -1727,7 +1971,7 @@ export async function execute(
       )
         throw new Error("Selesaikan reservasi/inspeksi sebelum opname lokasi.");
       const balances = await tx.balance.findMany({
-        where: { locationId: p.locationId },
+        where: { locationId: p.locationId, item: { active: true } },
       });
       if (balances.some((b) => b.reserved.gt(0)))
         throw new Error("Selesaikan reservasi quantity sebelum opname lokasi.");
@@ -1921,6 +2165,8 @@ export async function execute(
       const asset = await tx.asset.findUniqueOrThrow({
         where: { id: p.assetId },
       });
+      if (asset.availability === "voided")
+        throw new Error("Unit ini sudah dibatalkan karena salah input.");
       if (action === "maintenance") {
         permit(actor, "stock");
         const item = await tx.item.findUniqueOrThrow({

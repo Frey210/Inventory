@@ -1,4 +1,7 @@
 const actions: Record<string, string> = {
+  ADMIN_STOCK_ADJUSTED: "Jumlah dikoreksi Admin",
+  ADMIN_UNIT_VOIDED: "Unit salah input dibatalkan Admin",
+  ADMIN_ITEM_ARCHIVED: "Barang salah input diarsipkan Admin",
   ASSET_RETAGGED: "Kode unit diperbarui",
   ITEM_SAVED: "Katalog barang diperbarui",
   MASTER_SAVED: "Master data diperbarui",

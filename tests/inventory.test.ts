@@ -585,6 +585,7 @@ test("PostgreSQL: atomic ledger, competing approvals, idempotency, loan partial 
       unitId: unit.id,
       locationId: location.id,
       minStock: "1",
+      reason: "Perbarui batas minimum latihan",
     });
     await stockReminder(alertBalance.id, [{ id: warehouse.id }]);
     const count = await db.notification.count({

@@ -10,7 +10,13 @@ Keputusan pemilik 16 November 2026: aktifkan mode `live`, kosongkan data percoba
 4. Catat penerimaan/saldo pembukaan berdasarkan hitung fisik. Untuk unit beridentitas, lengkapi tag, kondisi dan kebutuhan kalibrasi. Tinjau lalu posting melalui alur aplikasi; jangan mengubah saldo langsung di database.
 5. Cocokkan stok tersedia dengan barang fisik sebelum dipakai untuk permintaan, pengambilan komponen atau peminjaman.
 
-## Batas reset awal
+## Memperbaiki salah input
+
+Mulai 28 November 2026, akun Admin utama dapat membuka **Barang > detail barang > Koreksi Admin**. Pilih **Edit detail & kategori** untuk data katalog atau **Sesuaikan jumlah** untuk memasukkan jumlah akhir yang benar pada rak tertentu. Setiap koreksi wajib beralasan dan tercatat; stok opname biasa tetap menggunakan reviewer lain.
+
+Untuk alat/sensor, batalkan tag unit yang terinput berlebih, bukan mengubah jumlah angka. Bila seluruh barang salah, buka **Hapus barang salah input**, ketik SKU persis, isi alasan lalu pilih **Hapus dari katalog aktif**. Tindakan ini mengarsipkan barang dan membatalkan stok salah dengan jejak audit; bukan menghapus histori permanen. Barang yang pernah diserahkan/dipinjam atau masih dalam proses harus mengikuti prosedur transaksi/aset. Admin dapat membuka daftar **Lihat barang diarsipkan** bila diperlukan.
+
+## Arsip reset awal
 
 Reset satu kali mengarsipkan data persiapan melalui backup terenkripsi terverifikasi dan uji restore terpisah sebelum mengosongkan katalog, unit, saldo, transaksi, lokasi/kategori/proyek/supplier, notifikasi, impor, alias QR, nomor transaksi serta pekerjaan PDF lama. Akun, password, peran, sesi, MFA, pengaturan perusahaan, referensi jenis/satuan dan audit akses akun dipertahankan. Satu audit cutover mencatat backup dan jumlah data sebelum reset. Riwayat bisnis percobaan tersedia di arsip backup, bukan bercampur dengan transaksi operasional baru.
 

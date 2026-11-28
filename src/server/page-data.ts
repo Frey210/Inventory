@@ -33,7 +33,7 @@
       "/admin/users",
       "/admin/settings",
     ].includes(path) ||
-    /^\/(admin|me)\/items\/[^/]+(?:\/edit)?$/.test(path) ||
+    /^\/(admin|me)\/items\/[^/]+(?:\/(?:edit|correct))?$/.test(path) ||
     /^\/(admin\/(loans|returns)|me\/loans)\/[^/]+$/.test(path);
   return { masters, items, stock };
 }

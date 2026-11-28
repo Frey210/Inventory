@@ -83,7 +83,10 @@ export async function GET(request: Request) {
   let count = 0;
   if (p.type === "stock") {
     const data = await db.balance.findMany({
-      where: p.location ? { locationId: p.location } : {},
+      where: {
+        item: { active: true },
+        ...(p.location ? { locationId: p.location } : {}),
+      },
       include: { item: true },
       take: 5001,
       orderBy: { itemId: "asc" },
@@ -111,7 +114,11 @@ export async function GET(request: Request) {
     ];
   } else if (p.type === "assets") {
     const data = await db.asset.findMany({
-      where: p.location ? { locationId: p.location } : {},
+      where: {
+        item: { active: true },
+        availability: { not: "voided" },
+        ...(p.location ? { locationId: p.location } : {}),
+      },
       include: { item: true },
       take: 5001,
       orderBy: { tag: "asc" },

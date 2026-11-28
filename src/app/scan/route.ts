@@ -17,7 +17,7 @@ export async function GET(request: NextRequest) {
   let assetId: string | undefined;
   if (parsed?.type === "ITEM") {
     const item = await db.item.findFirst({
-      where: { id: parsed.id, ...(tech ? { active: true } : {}) },
+      where: { id: parsed.id, active: true },
       select: { id: true },
     });
     itemId = item?.id;
@@ -25,7 +25,8 @@ export async function GET(request: NextRequest) {
     const asset = await db.asset.findFirst({
       where: {
         ...(parsed.type === "ASSET" ? { id: parsed.id } : { tag: parsed.id }),
-        ...(tech ? { item: { active: true } } : {}),
+        item: { active: true },
+        availability: { not: "voided" },
       },
       select: { id: true, itemId: true },
     });
@@ -39,7 +40,8 @@ export async function GET(request: NextRequest) {
         const unit = await db.asset.findFirst({
           where: {
             id: alias.referenceId,
-            ...(tech ? { item: { active: true } } : {}),
+            item: { active: true },
+            availability: { not: "voided" },
           },
           select: { id: true, itemId: true },
         });
@@ -54,7 +56,7 @@ export async function GET(request: NextRequest) {
         await db.item.findFirst({
           where: {
             sku: { equals: parsed.id, mode: "insensitive" },
-            ...(tech ? { active: true } : {}),
+            active: true,
           },
           select: { id: true },
         })

@@ -33,6 +33,7 @@ import {
   LayoutGrid,
   List,
   SlidersHorizontal,
+  Archive,
   PackageCheck,
 } from "lucide-react";
 import {
@@ -137,6 +138,8 @@ export default async function Page({
     );
   if (user.mustChangePassword && path !== "/profile") redirect("/profile");
   if (tech && path.startsWith("/admin")) notFound();
+  if (/^\/admin\/items\/[^/]+\/correct$/.test(path) && user.role !== "ADMIN")
+    notFound();
   if (!tech && path.startsWith("/me")) redirect("/admin/dashboard");
   return (
     <Shell actor={user} path={path}>
@@ -256,7 +259,15 @@ export default async function Page({
       needs.items
         ? db.item.findMany({
             where: {
-              ...(tech ? { active: true } : {}),
+              ...(tech || needs.stock
+                ? {
+                    active: !(
+                      user.role === "ADMIN" &&
+                      path === "/admin/items" &&
+                      query.archived === "1"
+                    ),
+                  }
+                : {}),
               ...(query.q
                 ? {
                     OR: [
@@ -281,7 +292,12 @@ export default async function Page({
                   }
                 : {}),
             },
-            include: { balances: needs.stock, assets: needs.stock },
+            include: {
+              balances: needs.stock,
+              assets: needs.stock
+                ? { where: { availability: { not: "voided" } } }
+                : false,
+            },
             orderBy: { sku: "asc" },
             take: 1000,
           })
@@ -1023,6 +1039,7 @@ export default async function Page({
           />
           <section className="panel">
             <ActionForm
+              key={item ? `${item.id}-${item.version}` : "new-item"}
               action="item"
               defaults={options("category")}
               base={
@@ -1082,6 +1099,17 @@ export default async function Page({
                   type: "checkbox",
                   value: item?.active ?? true,
                 },
+                ...(item && user.role === "ADMIN"
+                  ? [
+                      {
+                        name: "reason",
+                        label: "Alasan koreksi",
+                        type: "textarea" as const,
+                        required: true,
+                        help: "Contoh: kategori dipilih keliru saat input awal.",
+                      },
+                    ]
+                  : []),
               ]}
             />
           </section>
@@ -1132,6 +1160,21 @@ export default async function Page({
             href={canWrite ? "/admin/items/new" : undefined}
             action="Tambah barang"
           />
+          {user.role === "ADMIN" && (
+            <Link
+              className="button secondary"
+              href={
+                query.archived === "1"
+                  ? "/admin/items"
+                  : "/admin/items?archived=1"
+              }
+            >
+              <Archive size={18} aria-hidden />
+              {query.archived === "1"
+                ? "Kembali ke barang aktif"
+                : "Lihat barang diarsipkan"}
+            </Link>
+          )}
           <details className="panel scanner-disclosure">
             <summary>
               <ScanLine size={22} aria-hidden />
@@ -1148,6 +1191,7 @@ export default async function Page({
             <Scanner />
           </details>
           <Form className="catalog-toolbar" action={path}>
+            <input type="hidden" name="archived" value={query.archived || ""} />
             <SearchBox value={query.q} />
             <input type="hidden" name="tracking" value={query.tracking || ""} />
             <input type="hidden" name="view" value={query.view || ""} />
@@ -1328,10 +1372,246 @@ export default async function Page({
         </>
       );
     }
+    if (/^\/admin\/items\/[^/]+\/correct$/.test(path)) {
+      const item = await db.item.findUnique({
+        where: { id: segments[2] },
+        include: {
+          balances: true,
+          assets: {
+            where: { availability: { not: "voided" } },
+            orderBy: { tag: "asc" },
+          },
+        },
+      });
+      if (!item) notFound();
+      const rack = masters.find(
+        (m) =>
+          m.kind === "location" &&
+          m.active &&
+          m.id === (query.rack || item.locationId),
+      );
+      const balance = item.balances.find((b) => b.locationId === rack?.id);
+      const current = balance?.onHand.toString() || "0";
+      const fractional = !!(
+        masters.find((m) => m.id === item.unitId)?.details as {
+          fractional?: boolean;
+        }
+      )?.fractional;
+      const editableUnits = item.assets.filter(
+        (a) =>
+          ["available", "blocked"].includes(a.availability) &&
+          !a.loanId &&
+          !a.requestId &&
+          !a.custodianId,
+      );
+      return (
+        <>
+          <Heading
+            title="Koreksi Admin"
+            description={`${item.sku} · ${item.name}`}
+            action="Lihat barang"
+            href={`/admin/items/${item.id}`}
+            secondary
+            actionIcon={<Boxes size={18} aria-hidden />}
+          />
+          {!item.active ? (
+            <section className="panel">
+              <h2>Barang sudah diarsipkan</h2>
+              <p>
+                Barang tidak muncul di katalog aktif. Riwayat dan alasan
+                penghapusan tetap tersimpan.
+              </p>
+              <Link className="button secondary" href="/admin/items">
+                Kembali ke daftar barang
+              </Link>
+            </section>
+          ) : (
+            <>
+              <section className="panel">
+                <h2>Perbaiki detail barang</h2>
+                <p>
+                  Kategori, nama, foto, spesifikasi, dan lokasi default dapat
+                  diperbaiki tanpa mengubah saldo. Satuan atau pencatatan hanya
+                  bisa diubah sebelum ada transaksi.
+                </p>
+                <Link
+                  className="button secondary"
+                  href={`/admin/items/${item.id}/edit`}
+                >
+                  <Pencil size={18} aria-hidden />
+                  Edit detail & kategori
+                </Link>
+              </section>
+              <section className="panel">
+                <h2>
+                  {item.tracking === "quantity"
+                    ? "Sesuaikan jumlah"
+                    : "Koreksi unit salah input"}
+                </h2>
+                {item.tracking === "quantity" ? (
+                  <>
+                    <p>
+                      Masukkan jumlah akhir yang benar pada satu rak. Selisih
+                      langsung diposting dan dicatat dalam riwayat.
+                    </p>
+                    <Form
+                      className="filters"
+                      action={`/admin/items/${item.id}/correct`}
+                    >
+                      <label>
+                        Rak yang dikoreksi
+                        <select name="rack" defaultValue={rack?.id || ""}>
+                          {masters
+                            .filter((m) => m.kind === "location" && m.active)
+                            .map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.code} · {m.name}
+                              </option>
+                            ))}
+                        </select>
+                      </label>
+                      <SearchSubmit>Tampilkan saldo</SearchSubmit>
+                    </Form>
+                    {rack ? (
+                      <>
+                        <p>
+                          <strong>
+                            Saldo saat ini: {current} {lookup(item.unitId)}
+                          </strong>{" "}
+                          · Direservasi: {balance?.reserved.toString() || "0"}
+                        </p>
+                        <ActionForm
+                          key={`${item.version}-${rack.id}-${current}`}
+                          action="admin-adjust-stock"
+                          label="Simpan penyesuaian"
+                          base={{
+                            id: item.id,
+                            version: item.version,
+                            locationId: rack.id,
+                            expected: current,
+                          }}
+                          fields={[
+                            {
+                              name: "target",
+                              label: `Jumlah akhir (${lookup(item.unitId)})`,
+                              type: "number",
+                              min: "0",
+                              value: current,
+                              fractional,
+                              required: true,
+                            },
+                            {
+                              name: "reason",
+                              label: "Alasan penyesuaian",
+                              type: "textarea",
+                              required: true,
+                            },
+                          ]}
+                        />
+                      </>
+                    ) : (
+                      <p>
+                        Pilih lokasi aktif melalui Master Data terlebih dahulu.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    <p>
+                      Jumlah alat mengikuti unit/tag, bukan saldo angka.
+                      Batalkan hanya unit yang benar-benar terinput berlebih.
+                      Unit yang pernah dipinjam harus mengikuti prosedur aset.
+                    </p>
+                    <ActionForm
+                      key={`unit-${item.version}`}
+                      action="admin-void-unit"
+                      label="Batalkan unit salah input"
+                      base={{ id: item.id, version: item.version }}
+                      fields={[
+                        {
+                          name: "assetId",
+                          label: "Unit yang salah input",
+                          type: "search",
+                          required: true,
+                          options: editableUnits.map((a) => ({
+                            id: a.id,
+                            name: `${a.tag} · ${lookup(a.locationId)}`,
+                          })),
+                        },
+                        {
+                          name: "reason",
+                          label: "Alasan pembatalan unit",
+                          type: "textarea",
+                          required: true,
+                        },
+                      ]}
+                    />
+                    <Link
+                      className="button secondary"
+                      href={`/admin/receipts/new?item=${item.id}`}
+                    >
+                      <Plus size={18} aria-hidden />
+                      Tambah unit lewat barang masuk
+                    </Link>
+                  </>
+                )}
+              </section>
+              <section className="panel">
+                <details>
+                  <summary className="correction-delete">
+                    <Archive size={18} aria-hidden />
+                    Hapus barang salah input
+                    <ChevronDown
+                      size={18}
+                      className="disclosure-chevron"
+                      aria-hidden
+                    />
+                  </summary>
+                  <p>
+                    Barang dikeluarkan dari katalog aktif. Seluruh saldo barang
+                    ini menjadi nol dan unit tersisa dibatalkan. Riwayat tetap
+                    tersimpan. Gunakan hanya untuk salah input, bukan barang
+                    hilang atau rusak.
+                  </p>
+                  <p>
+                    Penghapusan ditolak bila masih ada proses, reservasi,
+                    pinjaman, instalasi, atau hitung stok berjalan. Barang yang
+                    sudah pernah diserahkan atau dipinjam tidak dapat dihapus
+                    sebagai salah input awal.
+                  </p>
+                  <ActionForm
+                    key={`archive-${item.version}`}
+                    action="admin-archive-item"
+                    label="Hapus dari katalog aktif"
+                    base={{ id: item.id, version: item.version }}
+                    fields={[
+                      {
+                        name: "confirmation",
+                        label: `Ketik SKU ${item.sku} untuk konfirmasi`,
+                        required: true,
+                      },
+                      {
+                        name: "reason",
+                        label: "Alasan penghapusan",
+                        type: "textarea",
+                        required: true,
+                      },
+                    ]}
+                  />
+                </details>
+              </section>
+            </>
+          )}
+        </>
+      );
+    }
     if (/^\/(admin|me)\/items\/[^/]+$/.test(path)) {
       const item = await db.item.findUnique({
         where: { id: segments[2] },
-        include: { balances: true, assets: true },
+        include: {
+          balances: true,
+          assets: { where: { availability: { not: "voided" } } },
+        },
       });
       if (!item) notFound();
       return (
@@ -1408,6 +1688,15 @@ export default async function Page({
                 </dd>
               </dl>
               <div className="detail-actions">
+                {user.role === "ADMIN" && item.active && (
+                  <Link
+                    className="button secondary"
+                    href={`/admin/items/${item.id}/correct`}
+                  >
+                    <SlidersHorizontal size={18} aria-hidden />
+                    Koreksi Admin
+                  </Link>
+                )}
                 {canWrite && (
                   <Link
                     className="button"

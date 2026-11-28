@@ -5,6 +5,7 @@ export function backDestination(path: string, technician: boolean) {
   if (path.startsWith("/me/requests/"))
     return path === "/me/requests/new" ? "/me/items" : "/me/history";
   if (/^\/(admin|me)\/items\/[^/]+\/edit$/.test(path)) return path.slice(0, -5);
+  if (/^\/admin\/items\/[^/]+\/correct$/.test(path)) return path.slice(0, -8);
   if (
     /^\/(admin|me)\/(items|receipts|requests|loans|returns|stocktakes)\/[^/]+$/.test(
       path,

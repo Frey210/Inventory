@@ -54,6 +54,7 @@ test("light pages do not fetch the catalog or stock; stock stays scoped to pages
     "/admin/masters",
     "/admin/items/new",
     "/admin/items/a/edit",
+    "/admin/items/a/correct",
     "/admin/items/a",
     "/me/items/a",
     "/admin/loans/a",

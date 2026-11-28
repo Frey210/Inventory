@@ -132,7 +132,7 @@ Unit available hanya setelah inspeksi lulus dan eligibility. Loan selesai setela
 
 ### Opname, transfer, maintenance dan installed
 
-Opname: sesi+lokasi → pembekuan → hitung → review selisih/alasan → posting adjustment → buka freeze. Selama freeze semua mutasi lokasi ditolak dengan tautan sesi. Pembatalan sesi juga diaudit dan melepas freeze. Selisih per SKU+satuan; denominator nol N/A. Tidak ada input Edit Saldo langsung.
+Opname: sesi+lokasi → pembekuan → hitung → review selisih/alasan → posting adjustment → buka freeze. Selama freeze semua mutasi lokasi ditolak dengan tautan sesi. Pembatalan sesi juga diaudit dan melepas freeze. Selisih per SKU+satuan; denominator nol N/A. Pengecualian disetujui pemilik 28 November 2026: shortcut **Koreksi Admin** untuk salah input memakai penyesuaian langsung beralasan dan ledger, bukan edit saldo tanpa jejak. Lihat `ADMIN_CORRECTIONS_SPEC.md`; review opname existing tetap.
 
 Transfer menampilkan asal/tujuan, qty/unit, bukti penerimaan internal dan dampak total perusahaan nol. Transit tidak diasumsikan. Maintenance/kalibrasi menampilkan metode, standar/buffer, tanggal/hasil/valid_until, pelaksana, bukti dan release berwenang. Checklist pH hanya tampil untuk elektroda pH yang sesuai; jangan menerapkannya pada sensor DO/suhu/EC. Prototype/produk installed mencatat versi/konfigurasi, custody/lokasi dan referensi pekerjaan; tidak membuat kontrak/BAST otomatis.
 

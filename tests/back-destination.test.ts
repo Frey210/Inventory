@@ -7,6 +7,7 @@ test("direct entry fallback stays inside valid role/module destinations", () => 
     ["/me", true, null],
     ["/admin/dashboard", false, null],
     ["/admin/items/abc/edit", false, "/admin/items/abc"],
+    ["/admin/items/abc/correct", false, "/admin/items/abc"],
     ["/admin/items/new", false, "/admin/items"],
     ["/me/items/abc", true, "/me/items"],
     ["/me/requests/new", true, "/me/items"],
