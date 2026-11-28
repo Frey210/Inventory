@@ -461,13 +461,11 @@ test("shared submission clears password fields after success", async ({
       page.getByText(/Password berhasil diubah/).first(),
     ).toBeVisible();
     await expect(page).toHaveURL(/\/login$/);
-    expect(
-      (
-        await context.request.post("/api/auth/sign-in/username", {
-          data: { username: prefix + "warehouse", password: newPassword },
-        })
-      ).ok(),
-    ).toBe(true);
+    const relogin = await context.request.post("/api/auth/sign-in/username", {
+      headers: { Origin: "http://localhost:3030" },
+      data: { username: prefix + "warehouse", password: newPassword },
+    });
+    expect(relogin.status()).toBe(200);
     await page.goto("/profile");
     await expect(page.locator('input[name="currentPassword"]')).toHaveValue("");
     await expect(page.getByLabel(/^Password baru/)).toHaveValue("");
