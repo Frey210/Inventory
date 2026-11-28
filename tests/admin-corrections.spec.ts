@@ -93,6 +93,90 @@ test.afterAll(async () => {
   await db.$disconnect();
 });
 
+test("editor retains selected masters after rejected save and offers a direct archive path", async ({
+  browser,
+}) => {
+  const source = await db.item.findUniqueOrThrow({ where: { id: toolId } });
+  const item = await db.item.create({
+    data: {
+      sku: prefix + "-EDIT",
+      name: "Kabel konektor latihan",
+      typeId: source.typeId,
+      categoryId: source.categoryId,
+      unitId: source.unitId,
+      locationId: source.locationId,
+      tracking: source.tracking,
+    },
+  });
+  await db.asset.create({
+    data: {
+      itemId: item.id,
+      tag: prefix + "-EDIT-001",
+      locationId: item.locationId,
+    },
+  });
+  const replacementUnit = await db.master.create({
+    data: {
+      kind: "unit",
+      code: prefix + "-EDIT-UNIT",
+      name: "Paket latihan",
+      details: { fractional: false },
+    },
+  });
+  const context = await browser.newContext({
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.94" },
+  });
+  try {
+    expect(
+      (
+        await context.request.post("/api/auth/sign-in/username", {
+          data: { username: prefix + "admin", password },
+        })
+      ).ok(),
+    ).toBe(true);
+    const page = await context.newPage();
+    await page.goto(`/admin/items/${item.id}/edit`);
+    await page.getByLabel(/^Satuan dasar/).selectOption(replacementUnit.id);
+    await page
+      .getByLabel(/^Alasan koreksi/)
+      .fill("Jenis keliru dipilih saat input awal");
+    await page.getByRole("button", { name: "Simpan", exact: true }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /Satuan|pencatatan/ }),
+    ).toBeVisible();
+    for (const [field, value] of Object.entries({
+      typeId: item.typeId,
+      categoryId: item.categoryId,
+      unitId: replacementUnit.id,
+      locationId: item.locationId,
+    }))
+      await expect(page.locator(`select[name="${field}"]`)).toHaveValue(value);
+    expect(
+      (await db.item.findUniqueOrThrow({ where: { id: item.id } })).tracking,
+    ).toBe("serialized");
+    await page.screenshot({
+      path: shots + "/editor-error-desktop.png",
+      fullPage: true,
+    });
+    await page
+      .getByRole("link", { name: "Hapus barang salah input", exact: true })
+      .click();
+    await expect(page.getByLabel(/^Ketik SKU/)).toBeVisible();
+    await page.getByLabel(/^Ketik SKU/).fill(item.sku);
+    await page
+      .getByLabel(/^Alasan penghapusan/)
+      .fill("Hapus input awal yang jenisnya keliru");
+    await page
+      .getByRole("button", { name: "Hapus dari katalog aktif", exact: true })
+      .click();
+    await expect(
+      page.getByRole("heading", { name: "Barang sudah diarsipkan" }),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
 test("admin corrects category and quantity, then confirms archive; warehouse has no shortcut", async ({
   browser,
 }) => {
@@ -253,6 +337,140 @@ test("serialized correction cancels individual tag without quantity balance and 
       path: shots + "/units-mobile.png",
       fullPage: true,
     });
+  } finally {
+    await context.close();
+  }
+});
+
+test("Admin converts a received Equipment item to Consumable once with explicit confirmation", async ({
+  browser,
+}) => {
+  const source = await db.item.findUniqueOrThrow({ where: { id: toolId } });
+  const item = await db.item.create({
+    data: {
+      sku: prefix + "-CONVERT",
+      name: "Kabel Connector JST 3p",
+      typeId: source.typeId,
+      categoryId: source.categoryId,
+      unitId: source.unitId,
+      locationId: source.locationId,
+      tracking: "serialized",
+    },
+  });
+  await db.asset.createMany({
+    data: [1, 2].map((n) => ({
+      itemId: item.id,
+      tag: `${prefix}-C-${n}`,
+      locationId: item.locationId,
+    })),
+  });
+  const consumable = await db.master.findUniqueOrThrow({
+    where: { kind_code: { kind: "type", code: "CONSUMABLE" } },
+  });
+  const context = await browser.newContext({
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.95" },
+  });
+  try {
+    expect(
+      (
+        await context.request.post("/api/auth/sign-in/username", {
+          data: { username: prefix + "admin", password },
+        })
+      ).ok(),
+    ).toBe(true);
+    const page = await context.newPage();
+    await page.setViewportSize({ width: 1440, height: 1100 });
+    await page.goto(`/admin/items/${item.id}/edit`);
+    await page.getByLabel(/^Jenis barang/).selectOption(consumable.id);
+    await page
+      .getByLabel(/^Alasan koreksi/)
+      .fill("Kabel salah dicatat sebagai Equipment");
+    await expect(page.getByText(/Konversi 2 unit menjadi 2 Pcs/)).toBeVisible();
+    await expect(page.getByLabel(/^Konfirmasi konversi/)).not.toBeChecked();
+    await page.getByLabel(/^Konfirmasi konversi/).check();
+    await page.locator("h1").scrollIntoViewIfNeeded();
+    await page.screenshot({
+      path: shots + "/conversion-desktop.png",
+      fullPage: true,
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    ).toBe(true);
+    await page.screenshot({
+      path: shots + "/conversion-mobile.png",
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Simpan", exact: true }).click();
+    await expect
+      .poll(
+        async () =>
+          (await db.item.findUniqueOrThrow({ where: { id: item.id } }))
+            .tracking,
+      )
+      .toBe("quantity");
+    await expect(page.getByLabel(/^Jenis barang/)).toHaveValue(consumable.id);
+    expect(
+      (
+        await db.balance.findFirstOrThrow({ where: { itemId: item.id } })
+      ).onHand.toString(),
+    ).toBe("2");
+    expect(
+      await db.asset.count({
+        where: { itemId: item.id, availability: { not: "voided" } },
+      }),
+    ).toBe(0);
+    await expect(
+      page
+        .getByText(
+          "Jenis berhasil diubah menjadi Consumable. Unit telah dikonversi menjadi jumlah stok per rak.",
+          { exact: true },
+        )
+        .first(),
+    ).toBeVisible();
+  } finally {
+    await context.close();
+  }
+});
+
+test("shared submission clears password fields after success", async ({
+  browser,
+}) => {
+  const context = await browser.newContext({
+    extraHTTPHeaders: { "x-forwarded-for": "192.0.2.96" },
+  });
+  try {
+    expect(
+      (
+        await context.request.post("/api/auth/sign-in/username", {
+          data: { username: prefix + "warehouse", password },
+        })
+      ).ok(),
+    ).toBe(true);
+    const page = await context.newPage();
+    await page.goto("/profile");
+    const newPassword = randomBytes(20).toString("base64url");
+    await page.locator('input[name="currentPassword"]').fill(password);
+    await page.getByLabel(/^Password baru/).fill(newPassword);
+    await page
+      .getByRole("button", { name: "Ubah Password", exact: true })
+      .click();
+    await expect(
+      page.getByText(/Password berhasil diubah/).first(),
+    ).toBeVisible();
+    await expect(page).toHaveURL(/\/login$/);
+    expect(
+      (
+        await context.request.post("/api/auth/sign-in/username", {
+          data: { username: prefix + "warehouse", password: newPassword },
+        })
+      ).ok(),
+    ).toBe(true);
+    await page.goto("/profile");
+    await expect(page.locator('input[name="currentPassword"]')).toHaveValue("");
+    await expect(page.getByLabel(/^Password baru/)).toHaveValue("");
   } finally {
     await context.close();
   }

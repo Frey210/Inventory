@@ -1,5 +1,12 @@
 "use client";
-import { useActionState, useEffect, useRef, useState, useId } from "react";
+import {
+  useActionState,
+  useEffect,
+  useRef,
+  useState,
+  useId,
+  startTransition,
+} from "react";
 import { perform, type FormState } from "@/app/actions";
 import Image from "next/image";
 import Link from "next/link";
@@ -81,6 +88,7 @@ export function ActionForm({
   defaults,
   children,
   initialLines,
+  conversion,
 }: {
   action: string;
   label?: string;
@@ -91,6 +99,7 @@ export function ActionForm({
   defaults?: Option[];
   children?: React.ReactNode;
   initialLines?: { itemId: string; locationId: string; quantity: string }[];
+  conversion?: { units: number; unitName: string; locations: string };
 }) {
   const prefix = useId().replaceAll(":", "");
   const [locationFilter, setLocationFilter] = useState("");
@@ -102,6 +111,12 @@ export function ActionForm({
       const result = await perform(previous, form);
       if (result.success) {
         setKey(crypto.randomUUID());
+        if (action === "password")
+          setValues((current) => ({
+            ...current,
+            currentPassword: "",
+            newPassword: "",
+          }));
         if (action === "transfer")
           setValues((current) => ({
             ...current,
@@ -167,6 +182,8 @@ export function ActionForm({
   function change(name: string, value: unknown) {
     setValues((current) => {
       const next = { ...current, [name]: value };
+      if (action === "item" && name === "typeId")
+        next.confirmConversion = false;
       if (action === "transfer") {
         const serialized = isSerializedTransfer(next.itemId);
         if (name === "itemId" || name === "sourceId") {
@@ -229,6 +246,12 @@ export function ActionForm({
     }
   if (action === "settings") payload.pickupHours = Number(payload.pickupHours);
   const serializedTransfer = isSerializedTransfer(values.itemId);
+  const converting =
+    !!conversion &&
+    fields
+      .find((f) => f.name === "typeId")
+      ?.options?.find((o) => o.id === values.typeId)?.details?.tracking ===
+      "quantity";
   const SubmitIcon =
     (
       {
@@ -258,7 +281,16 @@ export function ActionForm({
       } as Record<string, typeof Save>
     )[action] || Save;
   return (
-    <form action={dispatch} className="data-form">
+    <form
+      action={dispatch}
+      className="data-form"
+      onSubmit={(event) => {
+        // A rejected business action still resolves; avoid React's native form reset discarding the user's choices.
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        startTransition(() => dispatch(form));
+      }}
+    >
       <input type="hidden" name="action" value={action} />
       <input type="hidden" name="key" value={key} />
       <input type="hidden" name="payload" value={JSON.stringify(payload)} />
@@ -637,6 +669,7 @@ export function ActionForm({
       )}
       <div className="form-grid">
         {fields
+          .filter((field) => field.name !== "confirmConversion" || converting)
           .filter(
             (field) =>
               !(
@@ -740,6 +773,7 @@ export function ActionForm({
                   <input
                     type="checkbox"
                     name={field.name}
+                    required={field.required}
                     checked={!!values[field.name]}
                     onChange={(e) => change(field.name, e.target.checked)}
                   />
@@ -809,6 +843,16 @@ export function ActionForm({
           )}
       </div>
       {children}
+      {converting && (
+        <p className="alert warning">
+          Konversi {conversion!.units} unit menjadi {conversion!.units}{" "}
+          {conversion!.unitName} sesuai rak asal (
+          {conversion!.locations || "belum ada unit"}). Tag unit lama
+          dinonaktifkan; riwayat tetap tersimpan. Setelah selesai, gunakan QR
+          barang. Konversi ditolak bila ada pinjaman, reservasi, kalibrasi atau
+          proses yang belum selesai.
+        </p>
+      )}
       <div className="form-footer">
         <button
           className={

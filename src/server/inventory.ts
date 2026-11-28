@@ -1,4 +1,6 @@
 import { tagAliasId } from "./tag-alias";
+import { conversionFingerprint } from "./conversion-fingerprint";
+import type { Asset } from "@/generated/prisma/client";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { hashPassword } from "better-auth/crypto";
@@ -607,6 +609,8 @@ export async function execute(
           active: z.boolean().default(true),
           version: z.number().int().optional(),
           reason: z.string().trim().max(500).optional(),
+          confirmConversion: z.boolean().default(false),
+          expectedConversion: z.string().length(64).optional(),
         })
         .parse(input);
       const type = await activeMaster(tx, p.typeId, "type");
@@ -630,20 +634,115 @@ export async function execute(
         : null;
       if (before && before.version !== p.version)
         throw new Error("Barang berubah. Muat ulang sebelum menyimpan.");
+      let convertedAssets: Asset[] | null = null;
       if (
         before &&
         (before.tracking !== tracking || before.unitId !== p.unitId)
       ) {
-        if (
-          actor.role !== "ADMIN" ||
+        const used =
           (await tx.line.count({ where: { itemId: before.id } })) ||
           (await tx.ledger.count({ where: { itemId: before.id } })) ||
           (await tx.balance.count({ where: { itemId: before.id } })) ||
-          (await tx.asset.count({ where: { itemId: before.id } }))
-        )
+          (await tx.asset.count({ where: { itemId: before.id } }));
+        if (actor.role !== "ADMIN")
           throw new Error(
-            "Satuan/jenis pencatatan hanya dapat dikoreksi Admin sebelum barang dipakai dalam transaksi.",
+            "Perubahan satuan/pencatatan hanya dapat dilakukan Admin.",
           );
+        if (
+          used &&
+          before.tracking === "serialized" &&
+          tracking === "quantity" &&
+          before.unitId === p.unitId
+        ) {
+          const originalType = await tx.master.findUniqueOrThrow({
+            where: { id: before.typeId },
+          });
+          if (
+            originalType.code !== "EQUIPMENT" ||
+            type.code !== "CONSUMABLE" ||
+            !before.active ||
+            !p.active
+          )
+            throw new Error(
+              "Konversi input awal hanya untuk Equipment aktif menjadi Consumable dengan satuan yang sama.",
+            );
+          if (!p.confirmConversion)
+            throw new Error(
+              "Centang konfirmasi konversi unit menjadi jumlah stok.",
+            );
+          const assets = await tx.asset.findMany({
+            where: { itemId: before.id },
+          });
+          if (p.expectedConversion !== conversionFingerprint(assets))
+            throw new Error(
+              "Daftar/status unit berubah. Muat ulang sebelum konversi.",
+            );
+          const ids = assets.map((a) => a.id);
+          if (
+            (await tx.line.count({
+              where: {
+                itemId: before.id,
+                OR: [
+                  { fulfilled: { gt: 0 } },
+                  {
+                    document: {
+                      status: {
+                        in: ["draft", "submitted", "approved", "review"],
+                      },
+                    },
+                  },
+                ],
+              },
+            })) ||
+            (await tx.loanLine.count({ where: { assetId: { in: ids } } })) ||
+            (await tx.record.count({
+              where: {
+                referenceId: { in: ids },
+                kind: { in: ["incident", "maintenance"] },
+                status: { not: "closed" },
+              },
+            }))
+          )
+            throw new Error(
+              "Selesaikan proses terkait. Barang dengan riwayat penyerahan/pinjaman atau kasus unit terbuka memerlukan koreksi terpisah.",
+            );
+          if (
+            (await tx.ledger.count({ where: { itemId: before.id } })) ||
+            (await tx.balance.count({
+              where: {
+                itemId: before.id,
+                OR: [{ onHand: { not: 0 } }, { reserved: { not: 0 } }],
+              },
+            }))
+          )
+            throw new Error(
+              "Barang sudah memiliki riwayat saldo jumlah; perlu rekonsiliasi sebelum konversi.",
+            );
+          convertedAssets = assets.filter((a) => a.availability !== "voided");
+          if (
+            convertedAssets.some(
+              (a) =>
+                a.availability !== "available" ||
+                a.loanId ||
+                a.requestId ||
+                a.custodianId ||
+                a.calibrationRequired ||
+                !eligible(a),
+            )
+          )
+            throw new Error(
+              "Konversi hanya untuk unit tersedia dan layak, tanpa reservasi/pinjaman/kalibrasi.",
+            );
+          for (const locationId of new Set([
+            before.locationId,
+            ...convertedAssets.map((a) => a.locationId),
+          ]))
+            await unfrozen(tx, locationId);
+        } else if (used) {
+          throw new Error(
+            "Satuan/pola pencatatan ini tidak dapat diganti lewat Edit Barang setelah ada stok/transaksi. Equipment ke Consumable harus memakai satuan yang sama dan konfirmasi konversi.",
+          );
+        }
       }
       if (before && actor.role === "ADMIN") ensureReason(p.reason || "");
       if (
@@ -662,8 +761,17 @@ export async function execute(
         throw new Error(
           "Gunakan Koreksi Admin untuk menghapus barang yang masih memiliki stok/unit.",
         );
-      const { id: itemId, version: _version, reason, ...data } = p;
+      const {
+        id: itemId,
+        version: _version,
+        reason,
+        confirmConversion: _confirmation,
+        expectedConversion: _expected,
+        ...data
+      } = p;
       void _version;
+      void _confirmation;
+      void _expected;
       const row = itemId
         ? await tx.item.update({
             where: { id: itemId },
@@ -683,12 +791,58 @@ export async function execute(
               tracking,
             },
           });
+      if (convertedAssets) {
+        const counts = new Map<string, number>();
+        for (const asset of convertedAssets)
+          counts.set(asset.locationId, (counts.get(asset.locationId) || 0) + 1);
+        const record = await tx.record.create({
+          data: {
+            kind: "tracking_conversion",
+            actorId: actor.id,
+            referenceId: row.id,
+            status: "closed",
+            payload: json({
+              reason,
+              before: { typeId: before!.typeId, tracking: before!.tracking },
+              after: { typeId: row.typeId, tracking: row.tracking },
+              units: convertedAssets.map((a) => ({
+                id: a.id,
+                tag: a.tag,
+                locationId: a.locationId,
+              })),
+              counts: Object.fromEntries(counts),
+            }),
+          },
+        });
+        await tx.asset.updateMany({
+          where: { id: { in: convertedAssets.map((a) => a.id) } },
+          data: { availability: "voided" },
+        });
+        for (const [locationId, count] of counts)
+          await movement(
+            tx,
+            actor,
+            row.id,
+            locationId,
+            new Prisma.Decimal(count),
+            record.id,
+            "ADJUSTMENT",
+          );
+        await audit(tx, actor, "ITEM_TRACKING_CONVERTED", row.id, {
+          itemId: row.id,
+          reason,
+          before: { tracking: before!.tracking, typeId: before!.typeId },
+          after: { tracking: row.tracking, typeId: row.typeId },
+          quantity: String(convertedAssets.length),
+          referenceId: record.id,
+        });
+      }
       await audit(tx, actor, "ITEM_SAVED", row.id, {
         before,
         after: row,
         reason,
       });
-      return { id: row.id };
+      return { id: row.id, trackingConverted: convertedAssets !== null };
     }
     if (
       ["admin-adjust-stock", "admin-void-unit", "admin-archive-item"].includes(

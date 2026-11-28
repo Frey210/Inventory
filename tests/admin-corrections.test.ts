@@ -235,7 +235,10 @@ test("admin corrections preserve ledger/history, reject stale, reserved, frozen 
       unitId: unit2.id,
       reason: "Satuan dipilih salah",
     };
-    await assert.rejects(run("item", edit), /sebelum barang dipakai/);
+    await assert.rejects(
+      run("item", edit),
+      /tidak dapat diganti lewat Edit Barang/,
+    );
     await run("item", {
       ...unused,
       photoId: "",

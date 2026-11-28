@@ -60,13 +60,16 @@ export async function perform(
       String(form.get("key") || ""),
       action,
       payload,
-    )) as { id?: string; number?: string };
+    )) as { id?: string; number?: string; trackingConverted?: boolean };
     revalidatePath("/", "layout");
     return {
-      success:
-        action === "request" || action === "revise-request"
-          ? `${result.number || "Permintaan"} terkirim. Menunggu persetujuan petugas.`
-          : `${result.number || "Data"} berhasil disimpan.`,
+      success: result.trackingConverted
+        ? "Jenis berhasil diubah menjadi Consumable. Unit telah dikonversi menjadi jumlah stok per rak."
+        : action === "admin-archive-item"
+          ? "Barang berhasil dihapus dari katalog aktif. Riwayat tetap tersimpan."
+          : action === "request" || action === "revise-request"
+            ? `${result.number || "Permintaan"} terkirim. Menunggu persetujuan petugas.`
+            : `${result.number || "Data"} berhasil disimpan.`,
       id: result.id,
     };
   } catch (error) {

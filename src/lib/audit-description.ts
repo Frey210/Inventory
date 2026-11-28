@@ -4,6 +4,7 @@ const actions: Record<string, string> = {
   ADMIN_ITEM_ARCHIVED: "Barang salah input diarsipkan Admin",
   ASSET_RETAGGED: "Kode unit diperbarui",
   ITEM_SAVED: "Katalog barang diperbarui",
+  ITEM_TRACKING_CONVERTED: "Equipment dikonversi menjadi Consumable oleh Admin",
   MASTER_SAVED: "Master data diperbarui",
   REPORT_EXPORTED: "Laporan diunduh",
   LABEL_EXPORTED: "Label QR disiapkan",
@@ -44,6 +45,7 @@ const actions: Record<string, string> = {
 };
 const fields: Record<string, string> = {
   tag: "Tag unit",
+  tracking: "Pencatatan",
   name: "Nama",
   sku: "Kode barang",
   code: "Kode",
@@ -63,6 +65,8 @@ const fields: Record<string, string> = {
 };
 const values: Record<string, string> = {
   true: "Ya",
+  serialized: "Per unit/tag",
+  quantity: "Jumlah per satuan",
   false: "Tidak",
   pass: "Lulus",
   fail: "Gagal",

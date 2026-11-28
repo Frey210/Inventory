@@ -1,4 +1,5 @@
 import { presentAudits } from "@/server/audit-presentation";
+import { conversionFingerprint } from "@/server/conversion-fingerprint";
 import { labels } from "@/components/data";
 import Link from "next/link";
 import Form from "next/form";
@@ -1029,21 +1030,67 @@ export default async function Page({
       permit(user, "master");
       const item =
         segments[2] !== "new"
-          ? await db.item.findUnique({ where: { id: segments[2] } })
+          ? await db.item.findUnique({
+              where: { id: segments[2] },
+              include: { assets: true },
+            })
           : null;
+      const conversion =
+        item &&
+        user.role === "ADMIN" &&
+        item.tracking === "serialized" &&
+        masterById.get(item.typeId)?.code === "EQUIPMENT"
+          ? {
+              units: item.assets.filter((a) => a.availability !== "voided")
+                .length,
+              unitName: lookup(item.unitId),
+              locations: [
+                ...new Set(
+                  item.assets
+                    .filter((a) => a.availability !== "voided")
+                    .map((a) => lookup(a.locationId)),
+                ),
+              ].join(", "),
+            }
+          : undefined;
       return (
         <>
           <Heading
             title={item ? "Edit Barang" : "Tambah Katalog Barang"}
-            description="Pilih kategori untuk memakai default. Menyimpan katalog tidak menambah stok."
+            description={
+              item
+                ? "Perbaiki detail katalog di sini. Menghapus salah input memakai tindakan terpisah dengan alasan dan konfirmasi SKU."
+                : "Pilih kategori untuk memakai default. Menyimpan katalog tidak menambah stok."
+            }
+            href={
+              item && user.role === "ADMIN"
+                ? `/admin/items/${item.id}/correct?hapus=1#hapus-input`
+                : undefined
+            }
+            action="Hapus barang salah input"
+            actionIcon={<Archive size={18} aria-hidden />}
+            secondary
           />
           <section className="panel">
             <ActionForm
               key={item ? `${item.id}-${item.version}` : "new-item"}
               action="item"
+              conversion={conversion}
               defaults={options("category")}
               base={
-                item ? serialize({ id: item.id, version: item.version }) : {}
+                item
+                  ? serialize({
+                      id: item.id,
+                      version: item.version,
+                      ...(conversion
+                        ? {
+                            expectedConversion: conversionFingerprint(
+                              item.assets,
+                            ),
+                          }
+                        : {}),
+                    })
+                  : {}
               }
               fields={[
                 {
@@ -1095,9 +1142,12 @@ export default async function Page({
                 },
                 {
                   name: "active",
-                  label: "Aktif",
+                  label: "Tampilkan di katalog aktif",
                   type: "checkbox",
                   value: item?.active ?? true,
+                  help: item
+                    ? "Penghapusan stok salah input dilakukan melalui Koreksi Admin, bukan dengan mengganti jenis/satuan."
+                    : undefined,
                 },
                 ...(item && user.role === "ADMIN"
                   ? [
@@ -1107,6 +1157,17 @@ export default async function Page({
                         type: "textarea" as const,
                         required: true,
                         help: "Contoh: kategori dipilih keliru saat input awal.",
+                      },
+                    ]
+                  : []),
+                ...(conversion
+                  ? [
+                      {
+                        name: "confirmConversion",
+                        label: "Konfirmasi konversi unit menjadi jumlah stok",
+                        type: "checkbox" as const,
+                        required: true,
+                        help: "Saya memastikan barang ini salah tercatat sebagai Equipment. Jumlah dipindahkan satu kali ke Consumable dengan satuan yang sama.",
                       },
                     ]
                   : []),
@@ -1556,8 +1617,8 @@ export default async function Page({
                   </>
                 )}
               </section>
-              <section className="panel">
-                <details>
+              <section className="panel" id="hapus-input">
+                <details open={query.hapus === "1"}>
                   <summary className="correction-delete">
                     <Archive size={18} aria-hidden />
                     Hapus barang salah input

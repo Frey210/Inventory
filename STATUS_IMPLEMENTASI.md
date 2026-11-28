@@ -1,5 +1,15 @@
 # Status implementasi MTC Inventory
 
+## Koreksi jenis Equipment menjadi Consumable - 28 November 2026
+
+Klarifikasi pemilik: penggantian jenis KE019 dari Equipment menjadi Consumable memang diinginkan, bukan percobaan hapus. Koreksi terkontrol ditambahkan pada editor Admin: preview jumlah/rak, konfirmasi eksplisit, fingerprint status unit, satuan sama, aset available/layak tanpa pinjaman/reservasi/kalibrasi/histori keluar atau proses aktif. Unit awal voided, jumlah per rak diposting melalui ledger dalam transaksi yang sama dengan tracking/type, record/audit dan idempotensi. Tidak mengubah data KE019/KE018 atau Aquanotes secara otomatis. Tes domain konversi/retry/lokasi/receipt tetap/snapshot stale/freeze/status/kalibrasi lulus lokal; gate CI/deploy masih menunggu. Form error tidak lagi mereset pilihan; akses hapus dari editor dipertegas. Build lokal lulus, tanpa migration baru.
+
+## Klarifikasi percobaan hapus AQNC7 - 28 November 2026
+
+Pemilik menjelaskan percobaan hapus Aquanotes nomor 7 bertujuan menata beberapa entri menjadi satu SKU. Pemeriksaan produksi read-only membuktikan AQNC7 sudah inactive versi 3, satu unit voided dan audit ADMIN_ITEM_ARCHIVED tercatat; penerimaan posted IN-202611-0014 serta opname cancelled SO-202611-0007 tetap. AQNC1 sampai AQNC6 masih aktif, masing-masing satu unit available. Tidak menghapus, memulihkan atau menggabungkan data produksi. Pertanyaan klarifikasi dikirim untuk membedakan notifikasi seolah gagal, barang masih terlihat aktif, atau kebutuhan penggabungan kode.
+
+Foto awal menunjukkan Edit Barang KE018. Referensi jenis/kategori/satuan/lokasinya masih lengkap/aktif; KE018 serialized Equipment dengan 22 baris transaksi sehingga mengubah tracking melalui edit memang ditolak. Reproduksi terpisah menemukan form native React mereset pilihan setelah business action mengembalikan error. Perbaikan lokal belum dikomit/deploy: dispatch ActionForm dalam startTransition dengan preventDefault agar pilihan tetap, akses Hapus dari editor langsung membuka konfirmasi, dan pesan guard diperjelas. Tes browser baru mula-mula gagal karena pilihan jenis kembali ke nilai awal, lalu lulus sesudah fix; build lokal lulus. Jangan mengklaim perbaikan lokal ini sudah rilis atau menganggap permintaan penggabungan sebagai izin memindahkan unit tertentu tanpa penetapan kode tujuan.
+
 ## Koreksi input Admin - 28 November 2026
 
 Rilis aktif `f7f3104acd792cbb632680dfa1c0d6943beb5bca`, image web/worker `f7f3104acd79`, keduanya healthy; mode operasional live tetap, MFA opsional dan akun/password/role tidak berubah. CI [46126181516](https://github.com/Frey210/Inventory/actions/runs/46126181516) success pada exact runtime commit: 23 tes domain, 22 tes browser, lint/typecheck/build web+worker dan tiga fixture PDF nota. Next.js dipatch 16.4.2 menjadi 16.4.6 setelah build mendeteksi advisory; rujukan https://nextjs.org/blog/november-2026-security-release. Tidak menambah library.
