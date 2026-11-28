@@ -8,6 +8,8 @@ Konteks terkonfirmasi: karyawan kurang dari 20 orang; pemilik/pemelihara aplikas
 
 ## 1. Keputusan utama
 
+Keputusan pemilik 28 November 2026: tambahkan shortcut **Koreksi Admin** untuk salah input awal, mengikuti `docs/design/ADMIN_CORRECTIONS_SPEC.md`. Admin dapat memperbaiki detail/kategori, memposting jumlah akhir dengan ledger dan alasan, membatalkan unit berlebih, serta mengarsipkan barang salah dengan konfirmasi SKU. Ini transaksi koreksi terkendali, bukan edit saldo tanpa audit atau penghapusan histori. Sesi opname tetap memerlukan reviewer lain; freeze, reservasi dan proses aktif tetap menghalangi koreksi. Barang yang pernah diserahkan/dipinjam tidak dapat dihapus sebagai input awal.
+
 Revisi setelah pemeriksaan Finance dan Absensi: bangun **Next.js App Router + React + TypeScript strict + Tailwind CSS + Prisma ORM 7 + PostgreSQL**, dalam satu aplikasi full-stack. Rekomendasi Laravel/Livewire sebelumnya digantikan. Kedua aplikasi internal telah memakai Next.js; keselarasan runtime, pola frontend, deployment dan debugging seluruh perusahaan lebih menguntungkan daripada menambah ekosistem PHP untuk Inventory.
 
 Implementasi, tes, dokumentasi dan persiapan rilis dikerjakan Codex, dengan pemilik aplikasi sebagai penentu kebijakan bisnis dan penerima hasil. AI tidak menggantikan penghitungan fisik, keputusan approver/QMS, atau uji perangkat gudang. Inventory tetap repository, database, session, storage dan deployment terpisah dari Finance/Absensi.
